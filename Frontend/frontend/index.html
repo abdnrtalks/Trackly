@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trackly</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+<!-- CSS -->
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/components.css">
+
+<!-- Firebase SDK v10 (ESM module) -->
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getAuth, onAuthStateChanged, signInWithPopup, GoogleAuthProvider,
+         createUserWithEmailAndPassword, signInWithEmailAndPassword,
+         signOut, updateProfile, sendPasswordResetEmail, sendEmailVerification } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot,
+         query, orderBy } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyA0UzAzLTEnqvV2N-mnnxT4aQAi22Bw7YE",
+  authDomain: "trackly-61ed1.firebaseapp.com",
+  projectId: "trackly-61ed1",
+  storageBucket: "trackly-61ed1.firebasestorage.app",
+  messagingSenderId: "298049796837",
+  appId: "1:298049796837:web:dc9d43cea5786488b7320c",
+  measurementId: "G-29KZXGCVFP"
+};
+
+const app  = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db   = getFirestore(app);
+const googleProvider = new GoogleAuthProvider();
+
+window._firebaseAuth    = auth;
+window._firebaseDB      = db;
+window._googleProvider  = googleProvider;
+window._fbFns = {
+  signInWithPopup, GoogleAuthProvider, createUserWithEmailAndPassword,
+  signInWithEmailAndPassword, signOut, updateProfile, sendPasswordResetEmail,
+  sendEmailVerification,
+  collection, doc, setDoc, deleteDoc, onSnapshot, query, orderBy
+};
+
+onAuthStateChanged(auth, (user) => {
+  window._currentUser = user;
+  if (typeof window._onAuthChange === 'function') window._onAuthChange(user);
+});
+</script>
+</head>
+<body class="light-mode">
+
+
+<!-- BG -->
+<div class="bg-grid"></div>
+<div class="bg-orbs">
+  <div class="orb orb1"></div>
+  <div class="orb orb2"></div>
+  <div class="orb orb3"></div>
+</div>
+
+<!-- TOAST CONTAINER -->
+<div class="toast-container" id="toastContainer"></div>
+
+<!-- LOADER -->
+<div class="loader-overlay" id="loader">
+  <div class="loader-ring"></div>
+  <div class="loader-text" id="loaderText" data-i18n="loader.default">Récupération du prix en cours…</div>
+</div>
+
+
+<!-- THRESHOLD MODAL -->
+<div class="login-required-modal" id="thresholdModal">
+  <div class="login-required-content" style="max-width:420px">
+    <button class="modal-close" onclick="closeThresholdModal()">✕</button>
+    <div class="login-icon">🎯</div>
+    <h3 data-i18n="thresh.title">Définir votre seuil d'alerte</h3>
+    <p style="color:var(--text2);font-size:14px;margin-bottom:20px" data-i18n="thresh.sub">
+      Vous serez alerté par email quand le prix passe en dessous de ce seuil.
+    </p>
+    <div style="background:var(--surface2);border-radius:12px;padding:16px;margin-bottom:20px;text-align:left">
+      <div style="font-size:12px;color:var(--text3);margin-bottom:4px" data-i18n="thresh.product">Produit</div>
+      <div style="font-weight:700;font-size:15px;color:var(--text)" id="threshModalName">—</div>
+      <div style="font-size:13px;color:var(--text2);margin-top:4px">
+        <span data-i18n="thresh.current">Prix actuel :</span> <strong id="threshModalPrice" style="color:var(--emerald2)">—</strong>
+      </div>
+    </div>
+    <div style="margin-bottom:20px;text-align:left">
+      <label style="font-size:13px;font-weight:600;color:var(--text);display:block;margin-bottom:8px" data-i18n="thresh.label">
+        Seuil d'alerte (DA)
+      </label>
+      <div style="display:flex;align-items:center;gap:10px">
+        <input type="number" id="thresholdInput" data-i18n-placeholder="thresh.placeholder" placeholder="ex: 150 000" min="0"
+          style="flex:1;padding:12px 16px;border-radius:10px;border:1.5px solid var(--border);
+                 background:var(--surface);color:var(--text);font-size:15px;font-family:inherit;outline:none"
+          oninput="updateThresholdHint()"/>
+        <span style="font-size:14px;color:var(--text2);font-weight:600">DA</span>
+      </div>
+      <div id="thresholdHint" style="font-size:12px;color:var(--text3);margin-top:6px" data-i18n="thresh.hint">
+        Entrez un montant inférieur au prix actuel
+      </div>
+    </div>
+    <div style="display:flex;gap:10px">
+      <button onclick="closeThresholdModal()"
+        style="flex:1;padding:12px;border-radius:10px;border:1.5px solid var(--border);
+               background:transparent;color:var(--text2);font-size:14px;cursor:pointer"
+        data-i18n="thresh.cancel">
+        Annuler
+      </button>
+      <button onclick="confirmTrackWithThreshold()"
+        style="flex:1;padding:12px;border-radius:10px;border:none;
+               background:linear-gradient(135deg,#10b981,#059669);color:#fff;
+               font-size:14px;font-weight:700;cursor:pointer"
+        data-i18n="thresh.confirm">
+        🔔 Tracker ce produit
+      </button>
+    </div>
+    <p style="font-size:12px;color:var(--text3);margin-top:14px;text-align:center" data-i18n="thresh.note">
+      Vous pouvez modifier ce seuil à tout moment depuis votre liste.
+    </p>
+  </div>
+</div>
+
+<!-- DELETE CONFIRMATION MODAL -->
+<div class="login-required-modal" id="deleteConfirmModal">
+  <div class="login-required-content" style="max-width:400px">
+    <button class="modal-close" onclick="closeDeleteConfirmModal()">✕</button>
+    <div class="login-icon" style="color:var(--red)">⚠️</div>
+    <h3 data-i18n="delete.confirm.title">Supprimer le produit ?</h3>
+    <p style="color:var(--text2);font-size:14px;margin-bottom:20px" data-i18n="delete.confirm.sub">
+      Êtes-vous sûr de vouloir retirer ce produit de votre liste de suivi ?
+    </p>
+    <div style="background:var(--surface2);border-radius:12px;padding:16px;margin-bottom:20px;text-align:left">
+      <div style="font-weight:700;font-size:15px;color:var(--text);word-break:break-word" id="deleteModalProdName">—</div>
+    </div>
+    <div style="display:flex;gap:10px">
+      <button onclick="closeDeleteConfirmModal()"
+        style="flex:1;padding:12px;border-radius:10px;border:1.5px solid var(--border);
+               background:transparent;color:var(--text2);font-size:14px;cursor:pointer"
+        data-i18n="delete.confirm.no">
+        Non
+      </button>
+      <button onclick="confirmDeleteProduct()"
+        style="flex:1;padding:12px;border-radius:10px;border:none;
+               background:linear-gradient(135deg,#f87171,#dc2626);color:#fff;
+               font-size:14px;font-weight:700;cursor:pointer"
+        data-i18n="delete.confirm.yes">
+        Oui, supprimer
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- LOGIN REQUIRED MODAL -->
+<div class="login-required-modal" id="loginRequiredModal">
+  <div class="login-required-content">
+    <button class="modal-close" onclick="closeLoginModal()">✕</button>
+    <div class="login-icon">🔐</div>
+    <h3 data-i18n="lrm.title">Connexion requise pour suivre ce produit</h3>
+    <p data-i18n="lrm.sub">Pour recevoir des alertes quand le prix baisse, nous avons besoin de votre email.</p>
+    <div class="benefits">
+      <div class="benefits-item"><span class="check">✓</span><span data-i18n="lrm.b1">Vos produits sauvegardés dans le cloud</span></div>
+      <div class="benefits-item"><span class="check">✓</span><span data-i18n="lrm.b2">Alertes par email en temps réel</span></div>
+      <div class="benefits-item"><span class="check">✓</span><span data-i18n="lrm.b3">Accès depuis n'importe quel appareil</span></div>
+    </div>
+    <div class="login-options">
+      <button class="btn-google-auth" onclick="signInWithGoogleAndRetry()">
+        <svg class="g-logo" viewBox="0 0 24 24">
+          <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
+          <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+          <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
+          <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+        </svg>
+        <span data-i18n="lrm.google">Continuer avec Google</span>
+      </button>
+      <div class="auth-divider" data-i18n="auth.or">ou</div>
+      <button class="btn-signin-email" onclick="openAuthModal(); closeLoginModal();"><span data-i18n="lrm.email">📧 Utiliser un autre email</span></button>
+      <button class="btn-continue-browsing" onclick="closeLoginModal()" data-i18n="lrm.skip">Continuer sans suivre</button>
+    </div>
+  </div>
+</div>
+
+<!-- AUTH MODAL -->
+<div class="auth-overlay" id="authOverlay">
+  <div class="auth-modal">
+    <button class="auth-modal-close" onclick="closeAuthModal()">✕</button>
+    <div class="auth-logo">
+      <div class="logo-text">Trackly</div>
+    </div>
+    <div class="auth-message-banner" id="authCustomMessage" style="display:none;" data-i18n="auth.message.track"></div>
+    <div class="auth-tabs">
+      <button class="auth-tab active" id="tabLogin" onclick="switchAuthTab('login')" data-i18n="auth.login">Connexion</button>
+      <button class="auth-tab" id="tabRegister" onclick="switchAuthTab('register')" data-i18n="auth.register">Inscription</button>
+    </div>
+    <button class="btn-google-auth" onclick="signInWithGoogle()">
+      <svg class="g-logo" viewBox="0 0 24 24">
+        <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
+        <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+        <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
+        <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+      </svg>
+      <span data-i18n="auth.google">Continuer avec Google</span>
+    </button>
+    <div class="auth-divider" data-i18n="auth.or">ou</div>
+
+    <div class="auth-panel active" id="loginPanel">
+      <div class="auth-form">
+        <div class="form-field">
+          <label data-i18n="auth.email.lbl">Email</label>
+          <input type="email" id="loginEmail" class="form-input" data-i18n-placeholder="auth.email.placeholder" placeholder="vous@exemple.com" autocomplete="email">
+          <div class="field-error" id="loginEmailErr"></div>
+        </div>
+        <div class="form-field">
+          <label data-i18n="auth.pw.lbl">Mot de passe</label>
+          <input type="password" id="loginPassword" class="form-input" placeholder="••••••••" autocomplete="current-password">
+          <div class="field-error" id="loginPasswordErr"></div>
+          <div style="text-align:right;margin-top:6px;">
+            <a href="#" onclick="showForgotPassword();return false;" style="font-size:12px;color:var(--emerald2);text-decoration:none;" data-i18n="auth.forgot">
+              Mot de passe oublié ?
+            </a>
+          </div>
+        </div>
+        <button class="btn-auth-submit" id="btnLogin" onclick="loginEmail()" data-i18n="auth.btn.login">Se connecter</button>
+        <p style="text-align:center; font-size:13px; margin-top:8px;">
+          Pas reçu l'email ? 
+          <a href="#" onclick="resendVerificationEmail(); return false;">Renvoyer le lien</a>
+        </p>
+        <div style="text-align:center;font-size:12px;color:var(--text2);margin-top:4px">
+          <span data-i18n="auth.no.account">Pas de compte ?</span>
+          <a href="#" onclick="switchAuthTab('register');return false" style="color:var(--emerald2);font-weight:700" data-i18n="auth.signup"> S'inscrire</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="auth-panel" id="registerPanel">
+      <div class="auth-form">
+        <div class="form-field">
+          <label data-i18n="auth.name.lbl">Nom complet</label>
+          <input type="text" id="regName" class="form-input" data-i18n-placeholder="auth.name.placeholder" placeholder="Votre nom" autocomplete="name">
+          <div class="field-error" id="regNameErr"></div>
+        </div>
+        <div class="form-field">
+          <label data-i18n="auth.email.lbl">Email</label>
+          <input type="email" id="regEmail" class="form-input" data-i18n-placeholder="auth.email.placeholder" placeholder="vous@exemple.com" autocomplete="email">
+          <div class="field-error" id="regEmailErr"></div>
+        </div>
+        <div class="form-field">
+          <label data-i18n="auth.pw.lbl">Mot de passe</label>
+          <input type="password" id="regPassword" class="form-input" data-i18n-placeholder="auth.pw.placeholder" placeholder="Min. 8 caractères" autocomplete="new-password" oninput="checkPwStrength(this.value)">
+          <div class="pw-strength"><div class="pw-strength-bar" id="pwStrengthBar"></div></div>
+          <div class="field-error" id="regPasswordErr"></div>
+        </div>
+        <div class="form-field">
+          <label data-i18n="auth.pw.confirm">Confirmer</label>
+          <input type="password" id="regPasswordConfirm" class="form-input" placeholder="••••••••" autocomplete="new-password">
+          <div class="field-error" id="regPasswordConfirmErr"></div>
+        </div>
+        <button class="btn-auth-submit" id="btnRegister" onclick="registerEmail()" data-i18n="auth.btn.register">Créer mon compte</button>
+        <div style="text-align:center;font-size:12px;color:var(--text2);margin-top:4px">
+          <span data-i18n="auth.has.account">Déjà un compte ?</span>
+          <a href="#" onclick="switchAuthTab('login');return false" style="color:var(--emerald2);font-weight:700" data-i18n="auth.signin"> Se connecter</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- FORGOT PASSWORD MODAL -->
+<div class="auth-overlay" id="forgotPasswordOverlay">
+  <div class="auth-modal" style="max-width:400px;">
+    <button class="auth-modal-close" onclick="closeForgotPasswordModal()">✕</button>
+    <div class="auth-logo">
+      <div class="logo-text">Trackly</div>
+    </div>
+    <h3 style="font-size:22px;font-weight:700;margin-bottom:12px;text-align:center;" data-i18n="forgot.title">Mot de passe oublié ?</h3>
+    <p style="text-align:center;color:var(--text2);margin-bottom:24px;font-size:14px;" data-i18n="forgot.sub">
+      Entrez votre email pour recevoir un lien de réinitialisation
+    </p>
+    <div class="auth-form">
+      <div class="form-field">
+        <label data-i18n="auth.email.lbl">Email</label>
+        <input type="email" id="resetEmail" class="form-input" data-i18n-placeholder="auth.email.placeholder" placeholder="vous@exemple.com" autocomplete="email">
+        <div class="field-error" id="resetEmailErr"></div>
+      </div>
+      <button class="btn-auth-submit" id="btnResetPassword" onclick="sendPasswordReset()" data-i18n="forgot.btn">Envoyer le lien</button>
+      <div style="text-align:center;margin-top:16px;">
+        <a href="#" onclick="closeForgotPasswordModal();openAuthModal();return false;" style="color:var(--emerald2);font-size:13px;text-decoration:none;" data-i18n="forgot.back">
+          ← Retour à la connexion
+        </a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="wrapper">
+
+<nav>
+  <div class="logo-mark">
+    <img src="assets/logo.png" alt="Trackly Logo" class="nav-logo-img">
+    <div class="logo-text">Trackly</div>
+  </div>
+  <div class="nav-links">
+    <a href="#" onclick="document.getElementById('heroSection').scrollIntoView({behavior:'smooth'});return false;" data-i18n="nav.features">Fonctionnalités</a>
+    <a href="#" onclick="document.getElementById('dashboard').scrollIntoView({behavior:'smooth'});return false;" data-i18n="nav.dashboard">Dashboard</a>
+    <a href="#" onclick="document.getElementById('trackedSection').scrollIntoView({behavior:'smooth'});return false;" data-i18n="nav.history">Suivis</a>
+    <a href="#" onclick="document.getElementById('footer').scrollIntoView({behavior:'smooth'});return false;" data-i18n="nav.contact">Contact</a>
+  </div>
+  <div class="nav-right" id="navRight">
+    <div class="lang-switcher" id="langSwitcher">
+      <button class="lang-btn active" id="langFR" onclick="setLang('fr')">FR</button>
+      <span class="lang-sep">|</span>
+      <button class="lang-btn" id="langEN" onclick="setLang('en')">EN</button>
+    </div>
+    <button class="theme-btn" id="themeBtn" title="Changer thème" onclick="toggleTheme()">
+      <svg id="themeIcon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+    </button>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="hero-badge"><span class="dot"></span> <span data-i18n="hero.badge">Lancé en 2026 · Algérie</span></div>
+  <div class="hero-title-wrap">
+    <img src="assets/logo.png" alt="Trackly Logo" class="hero-logo-img">
+    <h1>
+      <span data-i18n="hero.title1">Surveillez les prix sur</span><br>
+      <span class="accent" data-i18n="hero.title2">Ouedkniss</span>
+    </h1>
+  </div>
+  <p data-i18n="hero.sub">Trouvez les meilleures offres automatiquement. Définissez vos seuils de prix, recevez des alertes instantanées et ne ratez plus jamais une bonne affaire.</p>
+  <div class="hero-form">
+    <div class="url-input-group" style="flex:1;display:flex;align-items:center;gap:10px;padding:0 8px">
+      <svg style="width:18px;height:18px;fill:var(--text3);flex-shrink:0" viewBox="0 0 24 24"><path d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z" stroke="var(--text3)" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+      <input type="text" id="heroSearch" onkeydown="if(event.key==='Enter')heroSearch()"
+        placeholder="iPhone 14, Samsung S24, MacBook Air…"
+        data-i18n-placeholder="hero.placeholder"
+        style="flex:1;padding:16px 8px;background:transparent;border:none;outline:none;color:var(--text);font-size:15px;font-weight:500"/>
+    </div>
+    <div class="sep"></div>
+    <div class="hero-price-range">
+      <input type="number" id="heroPriceMin" class="price-input" data-i18n-placeholder="hero.minprice" placeholder="Min DA" min="0"/>
+      <span class="hero-price-sep">—</span>
+      <input type="number" id="heroPriceMax" class="price-input" data-i18n-placeholder="hero.maxprice" placeholder="Max DA" min="0"/>
+    </div>
+    <div class="sep"></div>
+      <select id="heroSite" style="padding:0 16px;background:transparent;border:none;outline:none;color:var(--text2);font-size:13px;font-weight:600;cursor:pointer;min-width:130px">
+        <option value="all" data-i18n="hero.site.all">Tous les sites</option>
+        <option value="oued" data-i18n="hero.site.oued">Ouedkniss</option>
+        <option value="echrily" data-i18n="hero.site.echrily">Echrily</option>
+      </select>
+    <button type="button" class="hero-btn" onclick="heroSearch()" data-i18n="hero.btn">⚡ Rechercher</button>
+  </div>
+  <div class="hero-stats">
+    <div class="hero-stat"><div class="num" id="statProducts">0</div><div class="lbl" data-i18n="hero.stat1">RÉSULTATS TROUVÉS</div></div>
+    <div class="hero-stat-sep"></div>
+    <div class="hero-stat"><div class="num">2</div><div class="lbl" data-i18n="hero.stat2">SITES SUPPORTÉS</div></div>
+    <div class="hero-stat-sep"></div>
+    <div class="hero-stat"><div class="num">100%</div><div class="lbl" data-i18n="hero.stat3">GRATUIT</div></div>
+  </div>
+</header>
+
+<section class="section" id="heroSection">
+  <div class="section-inner">
+    <div class="reveal">
+      <div class="section-tag">
+        <svg viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+        <span data-i18n="nav.features">Fonctionnalités</span>
+      </div>
+      <div class="section-title" data-i18n="feat.title">Tout ce dont vous avez besoin</div>
+      <div class="section-sub" data-i18n="feat.sub">Un outil simple, puissant, conçu pour les acheteurs algériens.</div>
+    </div>
+    <div class="features-grid">
+      <div class="feat-card reveal reveal-delay-1">
+        <div class="feat-icon"><svg viewBox="0 0 24 24"><path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/></svg></div>
+        <h3 data-i18n="feat2.title">Alertes email</h3>
+        <p data-i18n="feat2.desc">Recevez un email immédiatement dès que le prix passe sous votre seuil défini. Ne ratez plus aucune bonne affaire.</p>
+      </div>
+      <div class="feat-card reveal reveal-delay-2">
+        <div class="feat-icon"><svg viewBox="0 0 24 24"><path d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"/></svg></div>
+        <h3 data-i18n="feat3.title">Sync cloud temps réel</h3>
+        <p data-i18n="feat3.desc">Données sauvegardées dans Firebase Firestore. Accédez à vos alertes depuis n'importe quel appareil, toujours synchronisées.</p>
+      </div>
+      <div class="feat-card reveal reveal-delay-3">
+        <div class="feat-icon"><svg viewBox="0 0 24 24"><path d="M12 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM6 8a6 6 0 0 1 12 0v1a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V8zM5 11a1 1 0 0 0 0 2h14a1 1 0 0 0 0-2H5zm0 4a1 1 0 0 0 0 2h14a1 1 0 0 0 0-2H5z"/></svg></div>
+        <h3 data-i18n="feat4.title">Sites supportés</h3>
+        <p data-i18n="feat4.desc">Surveillance active sur les principales plateformes algériennes.</p>
+        <div class="feat-sites">
+          <span class="site-tag oued">Ouedkniss</span>
+          <span class="site-tag echrily">Echrily</span>
+          <span class="site-tag soon" data-i18n="feat.soon">Soon…</span>
+        </div>
+      </div>
+      <div class="feat-card reveal reveal-delay-4">
+        <div class="feat-icon"><svg viewBox="0 0 24 24"><path d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 1 0-14 0v5l-2 2v1h18v-1l-2-2Z"/></svg></div>
+        <h3 data-i18n="feat1.title">Suivi de produits</h3>
+        <p data-i18n="feat1.desc">Suivez autant de produits que vous voulez. Définissez un seuil par produit et soyez alerté automatiquement.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="dashboard-section" id="dashboard">
+  <div class="dashboard-inner">
+    <div class="dash-search-bar reveal">
+      <div class="dash-search-inner">
+        <svg style="width:18px;height:18px;fill:none;stroke:var(--text3);stroke-width:2;stroke-linecap:round;flex-shrink:0" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M21 21l-4.35-4.35"/></svg>
+        <input type="text" id="dashSearch" placeholder="Affiner la recherche…" data-i18n-placeholder="dash.search.placeholder" oninput="liveSearch(this.value)"/>
+        <div class="dash-search-filters">
+          <button class="filter-chip active" onclick="setSearchSite('all', this)" data-i18n="dash.filter.all">Tous</button>
+          <button class="filter-chip" onclick="setSearchSite('oued', this)" data-i18n="dash.filter.oued">Ouedkniss</button>
+          <button class="filter-chip" onclick="setSearchSite('echrily', this)" data-i18n="dash.filter.echrily">Echrily</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="dash-header reveal" style="margin-top:28px">
+      <div>
+        <div class="section-tag">
+          <svg viewBox="0 0 24 24"><path d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+          <span data-i18n="dash.tag">Résultats</span>
+        </div>
+        <div class="section-title" id="searchResultTitle" data-i18n="dash.title">Recherchez un produit</div>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:6px">
+          <span class="sync-badge local" id="syncBadge">
+            <svg viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z"/></svg>
+            <span data-i18n="dash.badge.local">Mode navigation (non connecté)</span>
+          </span>
+        </div>
+      </div>
+      <div class="sort-bar">
+        <span style="font-size:12px;color:var(--text3);font-weight:600" data-i18n="dash.sort">Trier :</span>
+        <button class="sort-btn active" onclick="setSortOrder('price-asc', this)" data-i18n="dash.sort.asc">Prix ↑</button>
+        <button class="sort-btn" onclick="setSortOrder('price-desc', this)" data-i18n="dash.sort.desc">Prix ↓</button>
+        <button class="sort-btn" onclick="setSortOrder('name', this)" data-i18n="dash.sort.name">Nom A→Z</button>
+      </div>
+    </div>
+
+    <div class="quick-stats" id="quickStats">
+      <div class="stat-card">
+        <div class="stat-value" id="statTotalProducts">0</div>
+        <div class="stat-label" data-i18n="dash.stat1">Résultats</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="statActiveAlerts">0</div>
+        <div class="stat-label" data-i18n="dash.stat2">Alertes actives</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value" id="statTriggered">0</div>
+        <div class="stat-label" data-i18n="dash.stat3">Seuils atteints</div>
+      </div>
+    </div>
+
+    <div class="products-grid" id="productsList"></div>
+    <div id="emptyState" style="text-align:center;padding:64px 48px;color:var(--text2);display:none">
+      <div style="font-size:56px;margin-bottom:16px">🔍</div>
+      <div style="font-weight:800;font-size:20px;color:var(--text);margin-bottom:8px" data-i18n="dash.empty.title">Lancez une recherche</div>
+      <div style="font-size:14px;line-height:1.6" data-i18n="dash.empty.sub">Tapez un nom de produit dans la barre de recherche pour voir les offres sur Ouedkniss</div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="trackedSection">
+  <div class="section-inner">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px;">
+      <div>
+        <div class="section-tag" data-i18n="tracked.tag">Suivi</div>
+        <h2 class="section-title" data-i18n="tracked.title">Produits suivis</h2>
+        <p class="section-sub" data-i18n="tracked.sub">Retrouvez ici tous les produits que vous avez ajoutés au suivi.</p>
+      </div>
+
+      <button onclick="refreshMyPrices()"
+        style="padding:10px 16px;border-radius:10px;
+               background:rgba(16,185,129,0.12);
+               border:1px solid rgba(16,185,129,0.35);
+               color:#10b981;
+               font-size:13px;font-weight:700;
+               cursor:pointer;transition:all 0.2s;">
+        🔄 Update prices
+      </button>
+    </div>
+
+    <div class="products-grid" id="trackedProductsList"></div>
+  </div>
+</section>
+
+
+
+<footer id="footer">
+  <div class="footer-inner">
+    <div class="footer-grid">
+      <div class="footer-brand">
+        <div class="logo-mark">
+          <img src="assets/logo.png" alt="Trackly Logo" class="nav-logo-img">
+          <div class="logo-text">Trackly</div>
+        </div>
+        <p data-i18n="footer.tagline">Votre assistant prix intelligent pour les achats en Algérie. Économisez plus, dépensez mieux.</p>
+      </div>
+      <div class="footer-col">
+        <h4 data-i18n="footer.product">Produit</h4>
+        <a href="#" onclick="document.getElementById('heroSection').scrollIntoView({behavior:'smooth'});return false;" data-i18n="nav.features">Fonctionnalités</a>
+        <a href="#" onclick="document.getElementById('dashboard').scrollIntoView({behavior:'smooth'});return false;" data-i18n="nav.dashboard">Dashboard</a>
+        <a href="#" onclick="document.getElementById('trackedSection').scrollIntoView({behavior:'smooth'});return false;" data-i18n="nav.history">Suivis</a>
+      </div>
+      <div class="footer-col">
+        <h4 data-i18n="footer.sites">Sites supportés</h4>
+        <a href="https://ouedkniss.com" target="_blank">Ouedkniss</a>
+        <a href="https://courses.echrily.com" target="_blank">Echrily</a>
+        <a href="#" style="color:var(--text3)" data-i18n="footer.soon">+ bientôt</a>
+      </div>
+      <div class="footer-col">
+        <h4 data-i18n="footer.help">Aide</h4>
+        <a href="#" data-i18n="footer.how">Comment ça marche</a>
+        <a href="#">FAQ</a>
+        <a href="#" data-i18n="footer.contact">Contact</a>
+        <a href="#" data-i18n="footer.bug">Signaler un bug</a>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <div data-i18n="footer.copy">© 2026 Trackly — Tous droits réservés</div>
+      <div class="made" data-i18n="footer.made">Fait avec ♥ pour les acheteurs algériens 🇩🇿</div>
+    </div>
+  </div>
+</footer>
+
+
+</div>
+
+
+<script src="js/lang.js"></script>
+<script src="js/firebase.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/auth.js"></script>
+<script src="js/products.js"></script>
+<script src="js/app.js"></script>
+
+</body>
+</html>
