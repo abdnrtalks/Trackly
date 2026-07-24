@@ -1,0 +1,22 @@
+{
+  "include": [
+    "Backend"
+  ],
+  "extraPaths": [
+    "Backend"
+  ],
+  "executionEnvironments": [
+    {
+      "root": "Backend",
+      "extraPaths": [
+        "Backend",
+        "."
+      ]
+    }
+  ],
+  "typeCheckingMode": "basic",
+  "reportMissingImports": true,
+  "reportMissingTypeStubs": false,
+  "pythonVersion": "3.10",
+  "pythonPlatform": "Windows"
+}
